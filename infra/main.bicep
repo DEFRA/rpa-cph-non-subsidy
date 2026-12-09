@@ -20,7 +20,7 @@ param acaSubnetCidr string
 param privateEndpointSubnetCidr string
 param acaZoneRedundant bool
 
-@description('Premium is required for the parallel foundation ACR private endpoint.')
+@description('Premium is required for the foundation ACR private endpoint.')
 @allowed(['Premium'])
 param acrSku string
 
@@ -148,7 +148,7 @@ type ExistingMonitorEndpoint = {
 @discriminator('mode')
 param monitoringPrivateEndpoint NewMonitorEndpoint | ExistingMonitorEndpoint
 
-// Separate names prevent the parallel stack from adopting the App Service foundation.
+// Separate names prevent this stack from adopting resources that already exist.
 var stem = '${prefix}-${environmentName}-aca'
 var globalStem = '${prefix}${environmentName}aca${take(uniqueString(resourceGroup().id, prefix, environmentName, 'aca'), 10)}'
 var keyRingContainerName = 'data-protection'

@@ -199,8 +199,8 @@ renewal is not a directory-role refresh or immediate revocation mechanism.
 
 `Unit` and `Integration` categories work across both projects. Mixed fixtures
 categorize individual tests. Reuse existing hosts and the independently authored
-SQLite schema. Keep network rejection guards and telemetry background-module
-disabling in test hosts; tests must not start contacting Azure or Entra.
+SQLite schema. Keep network rejection guards in test hosts, and resolve telemetry
+options without starting providers; tests must not start contacting Azure or Entra.
 
 SQLite and signed offline tokens do not prove Azure SQL behavior or a complete
 live Entra authorization-code exchange. Release acceptance still needs the target
@@ -211,8 +211,11 @@ database, deployed image, actual proxy path and real identity configuration.
 - Postcode/grid-reference regex quirks, case-sensitive untrimmed duplicate checks
   and the audit display's 12-hour clock without AM/PM remain. Characterization
   tests describe existing behavior; they are not approval of a new business rule.
-- Audit writes use process-local `DateTime.Now`. Confirm container timezone against
-  the old VM; do not silently reinterpret historical timestamps.
+- Audit writes use process-local `DateTime.Now`, as the original did. The
+  production image sets `TZ=Europe/London` and installs `tzdata`, so audit times
+  and the CSV filename use UK local time. The database column has no time zone, so
+  keep this setting for the life of the data: changing it mixes conventions in
+  existing rows. The one hour repeated when clocks go back is ambiguous, as before.
 - CSV uses current culture and platform newlines. Validate Linux output with
   downstream consumers rather than assuming byte-for-byte Windows output.
 - Linux paths are case-sensitive. Check static assets and certificate mounts in

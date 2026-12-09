@@ -13,13 +13,18 @@ LABEL uk.gov.defra.parent-image=defradigital/dotnetcore-development:${PARENT_VER
 # Create directories for app, its Domain dependency, and test files to be copied into.
 RUN mkdir -p ./RPA.CPH.NonSubsidy.Domain/ ./RPA.CPH.NonSubsidy.Web/ ./RPA.CPH.NonSubsidy.Web.Tests/
 
-# Install test dependencies.
-COPY --chown=dotnet:dotnet RPA.CPH.NonSubsidy.Domain/RPA.CPH.NonSubsidy.Web.Tests/*.csproj ./RPA.CPH.NonSubsidy.Web.Tests/
-RUN dotnet restore ./RPA.CPH.NonSubsidy.Web.Tests/RPA.CPH.NonSubsidy.Web.Tests.csproj
-
-# Install app dependencies (Web references Domain as a project reference).
 # NUGET_SOURCE is an optional non-secret package source (e.g. an internal feed mirror).
 ARG NUGET_SOURCE
+
+# Install test dependencies.
+COPY --chown=dotnet:dotnet RPA.CPH.NonSubsidy.Domain/RPA.CPH.NonSubsidy.Web.Tests/*.csproj ./RPA.CPH.NonSubsidy.Web.Tests/
+RUN if [ -n "$NUGET_SOURCE" ]; then \
+        dotnet restore ./RPA.CPH.NonSubsidy.Web.Tests/RPA.CPH.NonSubsidy.Web.Tests.csproj --source "$NUGET_SOURCE"; \
+    else \
+        dotnet restore ./RPA.CPH.NonSubsidy.Web.Tests/RPA.CPH.NonSubsidy.Web.Tests.csproj; \
+    fi
+
+# Install app dependencies (Web references Domain as a project reference).
 COPY --chown=dotnet:dotnet RPA.CPH.NonSubsidy.Domain/RPA.CPH.NonSubsidy.Domain/*.csproj ./RPA.CPH.NonSubsidy.Domain/
 COPY --chown=dotnet:dotnet RPA.CPH.NonSubsidy.Domain/RPA.CPH.NonSubsidy.Web/*.csproj ./RPA.CPH.NonSubsidy.Web/
 RUN if [ -n "$NUGET_SOURCE" ]; then \
@@ -68,15 +73,18 @@ LABEL uk.gov.defra.parent-image=defradigital/dotnetcore-development:${PARENT_VER
 ARG PORT=8080
 # Culture data is required for en-GB date/validation formatting; the parent image is
 #   invariant by default, so ICU is installed below and invariant mode switched off.
+# The app stores and displays local time (DateTime.Now), as the original did, so the
+#   container needs the UK time zone; the tzdata package is installed below.
 ENV ASPNETCORE_URLS=http://*:${PORT} \
     ASPNETCORE_ENVIRONMENT=Production \
-    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false \
+    TZ="Europe/London"
 EXPOSE ${PORT}
 
-# Switch to root temporarily to install ICU and lock down file permissions.
+# Switch to root temporarily to install ICU and time-zone data and lock down file permissions.
 USER root
 
-RUN apk add --no-cache icu-libs icu-data-full
+RUN apk add --no-cache icu-libs icu-data-full tzdata
 
 # Copy the compiled app from the development build stage, assigning root ownership to
 #   prevent modification by other users.

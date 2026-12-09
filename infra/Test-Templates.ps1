@@ -522,7 +522,7 @@ try {
         @{ Name = 'unapproved DNS isolation'; Values = $syntheticFoundation; Inventory = $inventoryFixture; Change = { param($v,$i) $i.isolatedDnsDomainApproved = $false }; Error = 'New AMPLS requires owner confirmation of an isolated DNS domain with no existing AMPLS.' },
         @{ Name = 'duplicate DNS-domain AMPLS'; Values = $syntheticFoundation; Inventory = $inventoryFixture; Change = { param($v,$i) $i.monitoringDnsDomainAmplsResourceId = $fixtureAmpls }; Error = 'New AMPLS requires owner confirmation of an isolated DNS domain with no existing AMPLS.' },
         @{ Name = 'existing parallel VNet'; Values = $syntheticFoundation; Inventory = $inventoryFixture; Change = { param($v,$i) $i.resourceIds += $fixtureVnet }; Error = "Parallel resource 'test-t01-aca-vnet' already exists; this creation preflight does not adopt or redeploy foundations." },
-        @{ Name = 'overlap with App Service network'; Values = $syntheticFoundation; Inventory = $inventoryFixture; Change = { param($v,$i) $i.virtualNetworks += @{ id = "$fixtureScope/providers/Microsoft.Network/virtualNetworks/app-service"; properties = @{ addressSpace = @{ addressPrefixes = @('10.60.0.0/16') } } } }; Error = 'Parallel VNet overlaps an inventoried connected/test VNet.' },
+        @{ Name = 'overlap with an existing network'; Values = $syntheticFoundation; Inventory = $inventoryFixture; Change = { param($v,$i) $i.virtualNetworks += @{ id = "$fixtureScope/providers/Microsoft.Network/virtualNetworks/app-service"; properties = @{ addressSpace = @{ addressPrefixes = @('10.60.0.0/16') } } } }; Error = 'Parallel VNet overlaps an inventoried connected/test VNet.' },
         @{ Name = 'existing parallel SQL'; Values = $syntheticFoundation; Inventory = $inventoryFixture; Change = { param($v,$i) $i.resourceIds += "$fixtureScope/providers/Microsoft.Sql/servers/sqltestt01acaabcdefghij" }; Error = 'A parallel data resource already exists; do not overwrite or adopt it.' },
         @{ Name = 'Blob DNS duplication'; Values = $syntheticFoundation; Inventory = $inventoryFixture; Change = { param($v,$i) $i.privateDnsZones += @{ id = "$fixtureScope/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net"; links = @() } }; Error = "Create DNS zone 'privatelink.blob.core.windows.net' conflicts with inventoried DNS; select approved Existing." },
         @{ Name = 'unowned existing DNS'; Values = $existingDns; Inventory = $dnsInventory; Change = { param($v,$i) $i.approvedResourceIds = @() }; Error = 'Existing DNS zone and Project record management require owner approval.' },
@@ -679,7 +679,7 @@ try {
     Assert-Condition ($templates.main.parameters.acrSku.allowedValues.Count -eq 1 -and $templates.main.parameters.acrSku.allowedValues[0] -ceq 'Premium') 'Private ACR must constrain Premium.'
     $privateChecks += 5
     foreach ($template in @($templates.main, $templates.app)) {
-        Assert-Condition ($template.variables.stem -ceq "[format('{0}-{1}-aca', parameters('prefix'), parameters('environmentName'))]") 'Parallel resource names must not adopt App Service names.'
+        Assert-Condition ($template.variables.stem -ceq "[format('{0}-{1}-aca', parameters('prefix'), parameters('environmentName'))]") 'Resource names must carry the aca namespace so they never adopt existing resources.'
         Assert-Condition ($template.variables.globalStem -like "*aca*uniqueString*'aca'*10*") 'Parallel globally unique names must include an ACA namespace within name limits.'
         $privateChecks += 2
     }

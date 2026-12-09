@@ -1,32 +1,29 @@
 <#
 .SYNOPSIS
-Post-deployment validation of the App Service site (production or staging slot).
+Post-deployment validation of a deployed site over HTTPS (for example the Container Apps application origin).
 .DESCRIPTION
-HTTP checks need only network access to the site: HTTPS/TLS, HTTP-to-HTTPS redirect, anonymous liveness and
-readiness (readiness proves SQL connectivity through the private endpoint), Entra sign-in challenge with the
-correct redirect_uri, protected routes, host-header filtering (AllowedHosts) and security headers.
-Azure checks (-ResourceGroup and -SiteName) need an existing 'az login' with Reader on the resource group and
-confirm Key Vault reference resolution, identity binding, hardening settings and image source. They never change
-anything and never print secret values.
+The checks need only network access to the site: HTTPS/TLS, HTTP-to-HTTPS redirect, anonymous liveness and
+readiness (readiness proves SQL connectivity), Entra sign-in challenge with the correct redirect_uri, protected
+routes, host-header filtering (AllowedHosts) and security headers. They are read-only: no sign-in is made and no data
+is read or changed. They do not inspect the Azure resources; see the operator guide for those checks.
 Writes a JSON and a Markdown report; exits non-zero when any required check fails.
 .EXAMPLE
-.\scripts\Test-Deployment.ps1 -Origin https://cphns-dev-abc123-web.azurewebsites.net
-.\scripts\Test-Deployment.ps1 -Origin https://... -ResourceGroup rg-cph -SiteName cphns-dev-abc123-web -Slot staging
+.\scripts\Test-Deployment.ps1 -Origin https://app.example.com -ExpectedTenantId <tenant guid>
+.\scripts\Test-Deployment.ps1 -Origin https://localhost:7143 -HttpOrigin http://localhost:5143
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [ValidatePattern('^https://[^/]+$')] [string] $Origin,
-    [string] $ResourceGroup,
-    [string] $SiteName,
-    [string] $Slot,
+    [string] $HttpOrigin = ($Origin -replace '^https', 'http'),
     [string] $ExpectedTenantId,
-    [string] $ReportDirectory = (Join-Path $PSScriptRoot '..\reports\deployment-validation')
+    [string] $ReportDirectory = (Join-Path $PSScriptRoot '..\TestResults\deployment-validation')
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $results = [System.Collections.Generic.List[object]]::new()
-$hostName = ([Uri] $Origin).Host
+$originUri = [Uri] $Origin
+$hostName = $originUri.Host
 
 function Add-Result([string] $Area, [string] $Name, [bool] $Passed, [string] $Detail, [bool] $Required = $true) {
     $status = if ($Passed) { 'PASS' } elseif ($Required) { 'FAIL' } else { 'WARN' }
@@ -34,14 +31,13 @@ function Add-Result([string] $Area, [string] $Name, [bool] $Passed, [string] $De
     Write-Host ("[{0}] {1} / {2} - {3}" -f $status, $Area, $Name, $Detail)
 }
 
-function Send-Request([string] $Url, [string] $HostHeader) {
+function Send-Request([string] $Url) {
     $handler = [System.Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
     $client = [System.Net.Http.HttpClient]::new($handler)
     $client.Timeout = [TimeSpan]::FromSeconds(60)
     try {
         $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $Url)
-        if ($HostHeader) { $request.Headers.Host = $HostHeader }
         $response = $client.SendAsync($request).GetAwaiter().GetResult()
         $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
         $headers = @{}
@@ -51,6 +47,24 @@ function Send-Request([string] $Url, [string] $HostHeader) {
     } catch {
         [pscustomobject]@{ Status = 0; Headers = @{}; Body = ''; Location = ''; Error = $_.Exception.Message }
     } finally { $client.Dispose() }
+}
+
+# Sends one raw HTTPS request with the real TLS server name and a forged Host header. HttpClient derives the
+# certificate check from the Host header, so it cannot make this request; a raw request tests the application's
+# own host filtering rather than the TLS layer. Returns the HTTP status, or 0 when no response was read.
+function Send-ForgedHostRequest([string] $TargetHost, [int] $Port, [string] $ForgedHost) {
+    $tcp = $null; $ssl = $null
+    try {
+        $tcp = [System.Net.Sockets.TcpClient]::new($TargetHost, $Port)
+        $tcp.ReceiveTimeout = 30000
+        $ssl = [System.Net.Security.SslStream]::new($tcp.GetStream())
+        $ssl.AuthenticateAsClient($TargetHost)
+        $bytes = [System.Text.Encoding]::ASCII.GetBytes("GET /health/live HTTP/1.1`r`nHost: $ForgedHost`r`nConnection: close`r`n`r`n")
+        $ssl.Write($bytes)
+        $ssl.Flush()
+        $statusLine = [System.IO.StreamReader]::new($ssl, [System.Text.Encoding]::ASCII).ReadLine()
+        if ($statusLine -match '^HTTP/\d\.\d (\d{3})') { [int] $Matches[1] } else { 0 }
+    } catch { 0 } finally { if ($ssl) { $ssl.Dispose() }; if ($tcp) { $tcp.Dispose() } }
 }
 
 # --- HTTP checks -------------------------------------------------------------------------
@@ -64,14 +78,14 @@ for ($i = 0; $i -lt 12; $i++) {
     if ($ready.Status -eq 200) { break }
     Start-Sleep -Seconds 10
 }
-Add-Result 'Health' 'Readiness 200 (SQL reachable via private endpoint)' ($ready.Status -eq 200) "status=$($ready.Status); a 503 means SQL access/DNS/grant is not working"
+Add-Result 'Health' 'Readiness 200 (SQL reachable)' ($ready.Status -eq 200) "status=$($ready.Status); a 503 means SQL access, DNS or grants are not working"
 Add-Result 'Health' 'Readiness leaks no private detail' ($ready.Body -in @('Healthy', 'Unhealthy')) "body length=$($ready.Body.Length)"
 
-$http = Send-Request (($Origin -replace '^https', 'http') + '/')
+$http = Send-Request "$HttpOrigin/"
 Add-Result 'Transport' 'HTTP redirects to HTTPS' ($http.Status -in 301, 302, 307, 308 -and $http.Location -like 'https://*') "status=$($http.Status) location=$($http.Location)"
 
 try {
-    $tcp = [System.Net.Sockets.TcpClient]::new($hostName, 443)
+    $tcp = [System.Net.Sockets.TcpClient]::new($hostName, $originUri.Port)
     $ssl = [System.Net.Security.SslStream]::new($tcp.GetStream())
     $ssl.AuthenticateAsClient($hostName)
     Add-Result 'Transport' 'TLS 1.2 or newer negotiated' ($ssl.SslProtocol -in 'Tls12', 'Tls13') "protocol=$($ssl.SslProtocol)"
@@ -93,42 +107,10 @@ foreach ($path in '/LandParcel', '/Customer', '/Extract') {
     Add-Result 'Auth' "Protected route $path challenged" ($r.Status -in 302, 401, 403) "status=$($r.Status)"
 }
 
-$bad = Send-Request "$Origin/health/live" 'not-allowed.example.invalid'
-Add-Result 'Hardening' 'Unlisted Host header rejected (AllowedHosts)' ($bad.Status -in 400, 404) "status=$($bad.Status)"
+$badHostStatus = Send-ForgedHostRequest $hostName $originUri.Port 'not-allowed.example.invalid'
+Add-Result 'Hardening' 'Unlisted Host header rejected (AllowedHosts)' ($badHostStatus -in 400, 404) "status=$badHostStatus"
 Add-Result 'Hardening' 'HSTS header present' ($root.Headers.ContainsKey('Strict-Transport-Security') -or $live.Headers.ContainsKey('Strict-Transport-Security')) 'Strict-Transport-Security' $false
 Add-Result 'Hardening' 'Server version header not exposed' (-not $root.Headers.ContainsKey('X-Powered-By')) 'X-Powered-By' $false
-
-# --- Azure control-plane checks ----------------------------------------------------------
-if ($ResourceGroup -and $SiteName) {
-    $slotArgs = if ($Slot) { @('--slot', $Slot) } else { @() }
-    $site = az webapp show -g $ResourceGroup -n $SiteName @slotArgs -o json 2>$null | ConvertFrom-Json
-    if (-not $site) {
-        Add-Result 'Azure' 'Site readable' $false 'az webapp show returned nothing (login, scope or name?)'
-    } else {
-        $cfg = az webapp config show -g $ResourceGroup -n $SiteName @slotArgs -o json | ConvertFrom-Json
-        Add-Result 'Azure' 'Site running' ($site.state -eq 'Running') "state=$($site.state)"
-        Add-Result 'Azure' 'HTTPS only' ([bool] $site.httpsOnly) "httpsOnly=$($site.httpsOnly)"
-        Add-Result 'Azure' 'TLS minimum 1.2' ($cfg.minTlsVersion -eq '1.2') "minTlsVersion=$($cfg.minTlsVersion)"
-        Add-Result 'Azure' 'FTPS disabled' ($cfg.ftpsState -eq 'Disabled') "ftpsState=$($cfg.ftpsState)"
-        Add-Result 'Azure' 'Health check path configured' ($cfg.healthCheckPath -eq '/health/ready') "healthCheckPath=$($cfg.healthCheckPath)"
-        Add-Result 'Azure' 'Pulls by digest with managed identity' ($cfg.linuxFxVersion -match '@sha256:[0-9a-f]{64}$' -and $cfg.acrUseManagedIdentityCreds) "linuxFxVersion=$($cfg.linuxFxVersion)"
-        Add-Result 'Azure' 'User-assigned identity attached' ($site.identity.type -match 'UserAssigned') "identity=$($site.identity.type)"
-        Add-Result 'Azure' 'VNet integration present' ([bool] $site.virtualNetworkSubnetId) "subnet=$($site.virtualNetworkSubnetId)"
-
-        $suffix = if ($Slot) { "/slots/$Slot" } else { '' }
-        $sub = az account show --query id -o tsv
-        $url = "https://management.azure.com/subscriptions/$sub/resourceGroups/$ResourceGroup/providers/Microsoft.Web/sites/$SiteName$suffix/config/configreferences/appsettings?api-version=2022-03-01"
-        $refs = az rest --method get --url $url -o json 2>$null | ConvertFrom-Json
-        if ($refs -and $refs.value) {
-            foreach ($ref in $refs.value) {
-                # Only name and status are read; the resolved secret value is never requested or shown.
-                Add-Result 'Azure' "Key Vault reference '$($ref.name)' resolved" ($ref.properties.status -eq 'Resolved') "status=$($ref.properties.status) $($ref.properties.details)"
-            }
-        } else {
-            Add-Result 'Azure' 'Key Vault references listed' $false 'no references returned'
-        }
-    }
-}
 
 # --- Report ------------------------------------------------------------------------------
 New-Item -ItemType Directory -Force $ReportDirectory | Out-Null

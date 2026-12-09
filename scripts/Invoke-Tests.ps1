@@ -6,6 +6,7 @@ Categories (from the existing tests): Unit, Integration, Browser (Playwright end
 plus the SQL Server provider tests which are tagged Integration in the Domain project.
 Tests are hermetic: they use in-memory hosts, SQLite and a stub identity provider, so they need no Azure access.
 Post-deployment checks against a live site are in Test-Deployment.ps1.
+Results are written to TestResults\ at the repository root, which Git ignores.
 .EXAMPLE
 .\scripts\Invoke-Tests.ps1 -Suite All
 .\scripts\Invoke-Tests.ps1 -Suite Unit,Integration -SkipBrowser
@@ -15,7 +16,7 @@ param(
     [ValidateSet('All', 'Unit', 'Integration', 'Browser')] [string[]] $Suite = 'All',
     [switch] $SkipBrowser,
     [string] $Configuration = 'Release',
-    [string] $ResultsDirectory = (Join-Path $PSScriptRoot '..\reports\test-results')
+    [string] $ResultsDirectory = (Join-Path $PSScriptRoot '..\TestResults')
 )
 
 $ErrorActionPreference = 'Stop'

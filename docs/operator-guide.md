@@ -203,6 +203,13 @@ endpoints or substitute regions/SKUs when a prerequisite fails.
    on a fixed sleep or successful resource creation.
 5. **Application acceptance:** complete the checks below using approved test data.
    Do not treat successful provisioning or readiness as business acceptance.
+   From a host that can reach the application origin, run the read-only
+   `scripts/Test-Deployment.ps1 -Origin https://<application-host> -ExpectedTenantId <tenant-guid>`.
+   It checks liveness and readiness, the HTTP to HTTPS redirect, TLS, the Entra
+   challenge and callback, protected routes, host filtering and response headers,
+   and writes a report under `TestResults\deployment-validation`. It does not sign
+   in or inspect Azure resources, so the checks below remain necessary. A warning
+   for a missing HSTS header is expected only on `localhost`.
 
 - [ ] Correct image digest/revision, Production environment, resource sizing and replica bounds.
 - [ ] Allowed application/custom hostnames and probe Host; HTTPS origin and Entra callbacks match.
@@ -210,7 +217,10 @@ endpoints or substitute regions/SKUs when a prerequisite fails.
       redirects stay HTTPS and untrusted forwarded headers cannot alter them.
 - [ ] Liveness/readiness pass; sign-in, allowed role, denied role and sign-out work.
 - [ ] Create/edit/parcel inactivation/export/delete work, including audit identity,
-      timestamps, validation and downstream CSV consumption.
+      validation and downstream CSV consumption.
+- [ ] A saved record's audit time and the CSV filename match the UK wall clock
+      (the image sets `TZ=Europe/London`; keep it, because the database column has
+      no time zone and a change would mix conventions in existing rows).
 - [ ] Cookies remain usable across replica/revision replacement with shared keys;
       key-ring storage is encrypted and accessible with the intended identity.
 - [ ] Telemetry arrives without unacceptable sensitive data; alerts reach the on-call team.

@@ -75,7 +75,8 @@ Keep credentials, certificates and private configuration outside Git and images.
   cannot. There is no absolute session cap or immediate Entra role-revocation check.
   Sign-out requires an antiforgery-protected POST.
 - Audit names retain culture-sensitive lowercase (`en-GB`), removal of `earth\`
-  and replacement of every `m0` with `m`. Timestamps use local `DateTime.Now`.
+  and replacement of every `m0` with `m`. Timestamps use local `DateTime.Now` in the
+  container's time zone, `Europe/London` (the image's `TZ`); do not change it.
   Confirm claim continuity and possible name collisions before release.
 - EF mappings, shared keys, cascades, non-unique SBI and parcel `Active` default 0
   are preserved. Saves commit data and audit together; omitted existing parcels
@@ -145,8 +146,9 @@ a `development` stage (`defradigital/dotnetcore-development`) restores, tests
 and publishes the app; a `production` stage (`defradigital/dotnetcore`) runs it
 as the non-root `dotnet` user with write permissions removed.
 `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false` keeps ICU enabled for `en-GB`,
-and it listens on HTTP 8080. Only published application files enter the
-runtime image.
+and `tzdata` with `TZ=Europe/London` gives the container the UK time zone that
+audit and export timestamps use. It listens on HTTP 8080. Only published
+application files enter the runtime image.
 
 <details>
 <summary>Local Docker HTTPS setup (Windows development certificate)</summary>

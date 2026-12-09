@@ -1,4 +1,4 @@
--- Grants the App Service runtime identity least-privilege access to the CPH database.
+-- Grants the runtime identity least-privilege access to the CPH database.
 -- Run by the DBA as the Entra SQL administrator, connected to the application database
 -- (not master), through the private endpoint. Replace <runtime-identity-name> with the
 -- user-assigned identity name from the foundation output (managedIdentityResourceId).
