@@ -220,6 +220,39 @@ public class RuntimeConfigurationTests
         Assert.AreEqual(TimeSpan.FromMinutes(30), cookie.ExpireTimeSpan);
     }
 
+    // DDTS NFR: sessions must terminate after inactivity and require re-authentication. The idle
+    // threshold defaults to 30 minutes but is configurable via Authentication:InactivityTimeoutMinutes.
+    [TestMethod]
+    [DataRow("0")]
+    [DataRow("-5")]
+    [DataRow("not-a-number")]
+    public void InvalidInactivityTimeout_FailsAtStartup(string minutes)
+    {
+        var settings = Settings();
+        settings["Authentication:InactivityTimeoutMinutes"] = minutes;
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() =>
+            new ServiceCollection().AddCphApplication(Configuration(settings)));
+        StringAssert.Contains(error.Message, "Authentication:InactivityTimeoutMinutes");
+    }
+
+    [TestMethod]
+    [DataRow(null, 30)]
+    [DataRow("15", 15)]
+    [DataRow("90", 90)]
+    public void InactivityTimeout_IsConfigurable(string configuredMinutes, int expectedMinutes)
+    {
+        var settings = Settings();
+        if (configuredMinutes != null)
+            settings["Authentication:InactivityTimeoutMinutes"] = configuredMinutes;
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddCphApplication(Configuration(settings));
+        using var provider = services.BuildServiceProvider();
+        var cookie = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+        Assert.AreEqual(TimeSpan.FromMinutes(expectedMinutes), cookie.ExpireTimeSpan);
+    }
+
     private sealed record CapturedLog(LogLevel Level, EventId Event, string Message, Exception Exception,
         KeyValuePair<string, object>[] State);
 

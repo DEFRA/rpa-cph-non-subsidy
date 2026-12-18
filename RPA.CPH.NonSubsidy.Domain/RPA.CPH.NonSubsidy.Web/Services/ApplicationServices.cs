@@ -23,7 +23,7 @@ public static class ApplicationServices
         services.Configure<AuditIdentityOptions>(options => options.AuditNameClaimType = settings.AuditClaim);
         services.AddCphDataProtection(configuration);
 
-        AddIdentity(services, configuration, settings.TenantId, settings.Role, settings.AuditClaim);
+        AddIdentity(services, configuration, settings.TenantId, settings.Role, settings.AuditClaim, settings.InactivityTimeoutMinutes);
         
         services.AddCphForwarding(configuration);
         services.AddHttpsRedirection(options => options.HttpsPort = settings.HttpsPort);
@@ -44,7 +44,7 @@ public static class ApplicationServices
         return services;
     }
 
-    private static (Guid TenantId, string Role, string AuditClaim, string ConnectionString, int HttpsPort) 
+    private static (Guid TenantId, string Role, string AuditClaim, string ConnectionString, int HttpsPort, int InactivityTimeoutMinutes) 
         ValidateConfiguration(IConfiguration configuration, IHostEnvironment environment)
     {
         var tenant = Required(configuration, "AzureAd:TenantId");
@@ -84,11 +84,15 @@ public static class ApplicationServices
             httpsPort is < 1 or > 65535)
             throw new InvalidOperationException("HttpsRedirection:HttpsPort must be a valid HTTPS port.");
 
-        return (tenantId, role, auditClaim, connectionString, httpsPort);
+        if (!int.TryParse(configuration["Authentication:InactivityTimeoutMinutes"] ?? "30", out var inactivityTimeoutMinutes) ||
+            inactivityTimeoutMinutes <= 0)
+            throw new InvalidOperationException("Authentication:InactivityTimeoutMinutes must be a positive number of minutes.");
+
+        return (tenantId, role, auditClaim, connectionString, httpsPort, inactivityTimeoutMinutes);
     }
 
     private static void AddIdentity(IServiceCollection services, IConfiguration configuration,
-        Guid tenantId, string role, string auditClaim)
+        Guid tenantId, string role, string auditClaim, int inactivityTimeoutMinutes)
     {
         services.AddAuthentication(options =>
         {
@@ -153,7 +157,10 @@ public static class ApplicationServices
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.Cookie.Path = "/";
             options.AccessDeniedPath = "/Account/AccessDenied";
-            options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+            // DDTS NFR: terminate sessions after inactivity and require re-authentication. Sliding
+            // expiration renews the cookie on activity; the idle threshold is configurable so it can
+            // be tuned per environment without a code change, and defaults to 30 minutes when unset.
+            options.ExpireTimeSpan = TimeSpan.FromMinutes(inactivityTimeoutMinutes);
             options.SlidingExpiration = true;
         });
         

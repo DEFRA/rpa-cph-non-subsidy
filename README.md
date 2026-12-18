@@ -48,6 +48,7 @@ environment values; do not mount obsolete settings there.
 | `AzureAd__ClientSecret` | Required in every environment. Certificate/federated `ClientCredentials` alternatives are not supported by this configuration. |
 | `Authorization__BasicAccessRole` | Required exact, case-sensitive Entra app-role **value**, not display name. |
 | `Identity__AuditNameClaimType` | Required claim type providing the historical audit name; no fallback. |
+| `Authentication__InactivityTimeoutMinutes` | Minutes of inactivity before the sign-in cookie expires and the user is challenged through Entra ID again (sliding expiration). Defaults to `30` when unset; must be a positive integer. |
 | `ConnectionStrings__CPHContext` | Required parseable SQL Server connection string; startup does not test connectivity or enforce authentication/TLS policy. |
 | `ReverseProxy__KnownProxies__0` | Approved immediate proxy IP; use subsequent indices for additional IPs. |
 | `ReverseProxy__KnownIPNetworks__0` | Approved canonical proxy CIDR; use subsequent indices for additional networks. Never trust all networks. |
